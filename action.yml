@@ -306,9 +306,25 @@ runs:
       if: always() && inputs.github_token == '' && steps.prepare.outputs.skipped_due_to_workflow_validation_mismatch != 'true'
       shell: bash
       run: |
-        curl -L \
+        # Try to revoke the token, but don't fail if it's already expired (401)
+        RESPONSE=$(curl -L -w "\n%{http_code}" \
           -X DELETE \
           -H "Accept: application/vnd.github+json" \
           -H "Authorization: Bearer ${{ steps.prepare.outputs.GITHUB_TOKEN }}" \
           -H "X-GitHub-Api-Version: 2022-11-28" \
-          ${GITHUB_API_URL:-https://api.github.com}/installation/token
+          ${GITHUB_API_URL:-https://api.github.com}/installation/token)
+
+        HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+        BODY=$(echo "$RESPONSE" | sed '$d')
+
+        if [ "$HTTP_CODE" = "401" ]; then
+          echo "⚠️  Token has already expired (401) - this is expected for long-running jobs"
+          exit 0
+        elif [ "$HTTP_CODE" -ge "200" ] && [ "$HTTP_CODE" -lt "300" ]; then
+          echo "✅ Token successfully revoked"
+          exit 0
+        else
+          echo "Failed to revoke token (HTTP $HTTP_CODE):"
+          echo "$BODY"
+          exit 1
+        fi

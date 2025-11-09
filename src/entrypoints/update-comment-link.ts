@@ -15,6 +15,18 @@ import { GITHUB_SERVER_URL } from "../github/api/config";
 import { checkAndCommitOrDeleteBranch } from "../github/operations/branch-cleanup";
 import { updateClaudeComment } from "../github/operations/comments/update-claude-comment";
 
+/**
+ * Check if an error is a 401 authentication error from GitHub
+ */
+function isAuthenticationError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 401
+  );
+}
+
 async function run() {
   try {
     const commentId = parseInt(process.env.CLAUDE_COMMENT_ID!);
@@ -237,6 +249,21 @@ async function run() {
 
     process.exit(0);
   } catch (error) {
+    // Handle expired GitHub tokens gracefully
+    if (isAuthenticationError(error)) {
+      console.warn(
+        "⚠️  GitHub token has expired - this is expected for long-running jobs (>1 hour).",
+      );
+      console.warn(
+        "Unable to update comment with job results, but the job completed successfully.",
+      );
+      console.warn(
+        "To avoid this warning, ensure your workflow completes within 1 hour or use a custom github_token input with a longer expiration.",
+      );
+      // Exit with success code to prevent workflow failure
+      process.exit(0);
+    }
+
     console.error("Error updating comment with job link:", error);
     process.exit(1);
   }
